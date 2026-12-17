@@ -147,6 +147,25 @@ If AutoSetup detects that addons need to change for a profile, or that controlle
 
 ---
 
+### For addon authors
+
+AutoSetup triggers `AutoSetup.ProfileApplied` on the game's `EventRegistry` each time it has applied a profile, so your addon can follow the screen without detecting resolutions itself:
+
+```lua
+EventRegistry:RegisterCallback("AutoSetup.ProfileApplied", function(_, resolution, profileName)
+    -- resolution: "1920x1080", profileName: "PC 1440p"
+end, "MyAddon")
+```
+
+- **Values**: the resolution as `"WIDTHxHEIGHT"`, then the profile's name. Use the resolution as your key, since the player can rename a profile. The callback's first argument is the owner you registered with (`"MyAddon"` above), as for every `EventRegistry` callback.
+- **When**: at login and after a reload, when the resolution changes, and when the player saves a profile (always with the profile in use, also if another one was saved). It comes once AutoSetup has applied the whole profile. If that happens in combat, it comes after combat.
+- **Not for**: base/target layout switches, input mode switches (keyboard/controller), and a resolution without a profile.
+- The same profile can be announced more than once in a row, so your callback has to cope with that.
+- Two things can still be pending when it comes: a change that needs a reload (e.g. the addon set), and the layout switch, while the player has Edit Mode open or if the game is slow to load its layouts at login.
+- Register when your addon loads. It needs no dependency on AutoSetup: the load order doesn't matter, and without AutoSetup the event just never comes.
+
+---
+
 ### Debugging
 
 Use:
