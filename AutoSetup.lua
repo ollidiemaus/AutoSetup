@@ -851,8 +851,9 @@ end
 -- Saved graphics mirror the game's Graphics options page (Blizzard_SettingsDefinitions_Shared/Graphics.lua,
 -- the same CVars on Retail and Forever). Left out: what belongs to the screen or the machine (monitor,
 -- window mode, resolution, notch, graphics card and API), UI scale (the Profile's own setting) and
--- what needs a restart (gxMaxFrameLatency, physicsLevel, the compatibility settings). The CVars
--- behind the quality sliders aren't saved either: the game writes them when a slider changes.
+-- what needs a restart or a download (gxMaxFrameLatency, physicsLevel, the compatibility settings,
+-- useHighResTextures). The CVars behind the quality sliders aren't saved either: the game writes them
+-- when a slider changes. Forever's client has every name in the list (found in its binary, 2026-12-17).
 local QUALITY_SLIDERS = {
     { "ShadowQuality", "Shadow Quality" },
     { "LiquidDetail", "Liquid Detail" },
@@ -895,6 +896,7 @@ local GRAPHICS_SETTINGS = {
     { "Contrast", "Contrast" },
     { "Brightness", "Brightness" },
     { "Gamma", "Gamma" },
+    { "bloomUserMult", "Bloom" },
     { "RAIDsettingsEnabled", "Raid and Battleground Settings" },
 }
 for _, group in ipairs({ { "graphics", "" }, { "raidGraphics", "Raid " } }) do
@@ -930,7 +932,7 @@ end
 local function ApplySavedGraphics(profile, verbose)
     if not profile or not profile.savedGraphics then return end
     if InCombatLockdown() then
-        if verbose then Print("Cannot change graphics in combat.") end
+        if verbose then Debug("In combat: the saved graphics wait until it ends.") end
         return
     end
 

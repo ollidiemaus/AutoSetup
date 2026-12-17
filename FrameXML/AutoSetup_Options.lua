@@ -386,8 +386,12 @@ local function GetFormResolution(panel)
 end
 
 -- The game's graphics are those of the screen it runs on now, so they can only be saved for that one.
+local function IsFormForCurrentResolution(panel)
+    return GetFormResolution(panel) == GetCurrentResolution()
+end
+
 local function UpdateSaveGraphicsButton(panel)
-    panel.saveGraphicsButton:SetEnabled(GetFormResolution(panel) == GetCurrentResolution())
+    panel.saveGraphicsButton:SetEnabled(IsFormForCurrentResolution(panel))
 end
 
 -- The panel holds the form's Saved graphics until save (nil: none), with the resolution they belong to.
@@ -396,7 +400,7 @@ local function SetSavedGraphics(panel, graphics, resolution)
     panel.savedGraphicsResolution = graphics and resolution
     panel.clearGraphicsButton:SetEnabled(graphics ~= nil)
     panel.savedGraphicsText:SetText((graphics and "Saved graphics: |cff00ff00Yes|r" or "Saved graphics: Leave alone") ..
-        "\nEach screen needs its own. Without them it keeps the graphics of the last screen.")
+        "\nEach screen needs its own, or it keeps the last screen's graphics.")
 end
 
 -- "base -> target" for the profile list; "none" for no Base layout.
@@ -656,14 +660,17 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
     panel.addonProfilesButton:SetScript("OnClick", function(self) PickAddonWithProfiles(panel, self) end)
 
     -- The resolution in the form and the game's own both decide whether the button works; the game's
-    -- can change with the panel open, so a click checks again.
+    -- can change with the panel open (deferred: the new size may lag the event by a frame).
     SetSavedGraphics(panel, nil)
     UpdateSaveGraphicsButton(panel)
     panel.resInput:HookScript("OnTextChanged", function() UpdateSaveGraphicsButton(panel) end)
     panel:HookScript("OnShow", UpdateSaveGraphicsButton)
+    panel:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    panel:SetScript("OnEvent", function()
+        C_Timer.After(0.1, function() UpdateSaveGraphicsButton(panel) end)
+    end)
     panel.saveGraphicsButton:SetScript("OnClick", function()
-        UpdateSaveGraphicsButton(panel)
-        if not panel.saveGraphicsButton:IsEnabled() then return end
+        if not IsFormForCurrentResolution(panel) then return end
         SetSavedGraphics(panel, AutoSetup.CaptureGraphics(), GetCurrentResolution())
         ASP("Copied the current graphics. Click Save / Update to store them in the profile.")
     end)

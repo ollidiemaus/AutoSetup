@@ -109,10 +109,12 @@ return function(test, check, FakeGame)
 
     test("capturing copies the graphics the client has and leaves out the excluded settings", function()
         local graphics = { RenderScale = "0.75", raidGraphicsQuality = "4", RAIDsettingsEnabled = "1",
-            graphicsViewDistance = "7", cameraFov = "90", MSAAQuality = "4,0", useMaxFPS = "1", maxFPS = "60" }
+            graphicsViewDistance = "7", cameraFov = "90", MSAAQuality = "4,0", useMaxFPS = "1", maxFPS = "60",
+            bloomUserMult = "0.4" }
         local cvars = { gxMonitor = "1", gxMaximize = "1", gxWindowedResolution = "1920x1080",
             NotchedDisplayMode = "1", gxAdapter = "GPU", gxapi = "D3D12", useUiScale = "1",
-            gxMaxFrameLatency = "3", physicsLevel = "1", farclip = "8000" }
+            gxMaxFrameLatency = "3", physicsLevel = "1", farclip = "8000",
+            useHighResTextures = "1" }
         for name, value in pairs(graphics) do cvars[name] = value end
         local game = FakeGame.new({ cvars = cvars }):Login()
 

@@ -59,7 +59,7 @@ AutoSetup removes that friction: once profiles are configured, you log in and ju
 
 - **Saved graphics per profile**
   - A profile can hold a copy of the game's graphics settings, e.g. 100% render scale on the PC and 60% on a tablet. Set the graphics up in the game's options, then save them into the profile.
-  - Covers render scale, the quality sliders and their raid and battleground versions, anti‑aliasing, VSync, low latency mode, texture filtering, ray traced shadows, upscaling and sharpness, variable rate shading, field of view, brightness, contrast, gamma and the frame rate caps.
+  - Covers render scale, the quality sliders and their raid and battleground versions, anti‑aliasing, VSync, low latency mode, texture filtering, ray traced shadows, upscaling and sharpness, variable rate shading, field of view, brightness, contrast, gamma, bloom and the frame rate caps.
   - Never covers the monitor, window mode, resolution, notch handling, graphics card or graphics API, nor settings that need a restart (triple buffering, physics). UI scale is its own setting.
   - Changing the game's graphics later doesn't change the copy: the profile's graphics come back the next time it applies. Click the button again to update them.
   - Nothing restores earlier graphics, so each screen needs its own copy: a profile without one keeps whatever the last screen set.
