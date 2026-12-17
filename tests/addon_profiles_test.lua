@@ -258,6 +258,15 @@ return function(test, check, FakeGame)
         check.eq(game.env.AutoSetup.GetAddonProfileNames("TomTomDB"), { "Couch", "Desk" }, "its profiles")
     end)
 
+    test("titles are offered without their color codes, in order", function()
+        local game = FakeGame.new({ addons = { { name = "Zed", title = "|cff00ff00Action|r Zed" },
+            { name = "Bars", title = "Bars" } } })
+        InstallRegistered(game, "Bars", {})
+        InstallRegistered(game, "Zed", {})
+        game:Login()
+        check.eq(Offered(game), { { "Zed", "Action Zed" }, { "Bars", "Bars" } }, "offered")
+    end)
+
     test("an AceDB database without a global is not offered", function()
         local game = FakeGame.new()
         InstallAce(game, "HiddenDB", function(_, env) env.HiddenDB = nil end)

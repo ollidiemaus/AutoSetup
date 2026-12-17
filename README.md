@@ -183,7 +183,7 @@ end
 - The first argument is your addon's folder name. The functions are called without a `self`.
 - `GetProfiles()` returns a list of names, `GetCurrentProfile()` the active one.
 - `SetProfile(name)` returns `true` if it switched, `false` if it couldn't, or `"reload"` if the switch needs a reload, which brings up AutoSetup's reload popup. It is only called out of combat, with a name from `GetProfiles()` that isn't the active one.
-- After a switch that needs a reload, `GetCurrentProfile()` has to return the new name once the UI has reloaded, or the popup comes back.
+- `GetCurrentProfile()` has to return the new name right after the switch, also while its reload is still pending. Otherwise AutoSetup can't tell that a change back is needed, or the popup comes back after the reload.
 - Register while your addon loads, or at `PLAYER_LOGIN` at the latest. A later registration is picked up the next time a profile applies.
 - A registration wins over AceDB for the same addon. AutoSetup matches the two by name: the global your database uses has to start with your folder name (`MyAddonDB` for `MyAddon`), otherwise players see both.
 

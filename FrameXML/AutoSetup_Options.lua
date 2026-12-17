@@ -221,11 +221,17 @@ local function ShowPickPopup(anchorButton, entries, onPick)
     pickPopup:Show()
 end
 
-local function ShowLayoutPopup(anchorButton, targetEditBox, controller)
+-- Entries for ShowPickPopup where the name is the value too.
+local function NameEntries(names)
     local entries = {}
-    for _, name in ipairs(GetLayoutNames(controller)) do
+    for _, name in ipairs(names) do
         table.insert(entries, { text = name, value = name })
     end
+    return entries
+end
+
+local function ShowLayoutPopup(anchorButton, targetEditBox, controller)
+    local entries = NameEntries(GetLayoutNames(controller))
     if #entries == 0 then
         ASP(controller and "No controller Edit Mode layouts found. Open Edit Mode in the controller interface and save a layout."
             or "No Edit Mode layouts found. Open Edit Mode once and save a layout.")
@@ -290,15 +296,12 @@ local RefreshAddonProfileRows
 local function PickAddonProfile(panel, anchorButton, key)
     local title = AutoSetup.GetAddonProfilesTitle(key)
     if not AutoSetup.IsAddonWithProfilesLoaded(key) then
-        ASP(title .. " isn't loaded, so its profiles can't be listed. The choice is kept.")
+        ASP(title .. " isn't loaded, so its addon profiles can't be listed. The choice is kept.")
         return
     end
-    local entries = {}
-    for _, name in ipairs(AutoSetup.GetAddonProfileNames(key) or {}) do
-        table.insert(entries, { text = name, value = name })
-    end
+    local entries = NameEntries(AutoSetup.GetAddonProfileNames(key) or {})
     if #entries == 0 then
-        ASP(title .. " lists no profiles.")
+        ASP(title .. " lists no addon profiles.")
         return
     end
     ShowPickPopup(anchorButton, entries, function(name)
@@ -315,8 +318,8 @@ local function PickAddonWithProfiles(panel, anchorButton)
         end
     end
     if #entries == 0 then
-        ASP(next(panel.addonProfiles) and "No other loaded addon has profiles AutoSetup can switch."
-            or "No loaded addon has profiles AutoSetup can switch.")
+        ASP(next(panel.addonProfiles) and "No other loaded addon has addon profiles AutoSetup can switch."
+            or "No loaded addon has addon profiles AutoSetup can switch.")
         return
     end
     ShowPickPopup(anchorButton, entries, function(key) PickAddonProfile(panel, anchorButton, key) end)
@@ -347,10 +350,7 @@ function RefreshAddonProfileRows(panel)
     for key, name in pairs(panel.addonProfiles) do
         table.insert(entries, { key = key, name = name, title = AutoSetup.GetAddonProfilesTitle(key) })
     end
-    table.sort(entries, function(a, b)
-        if a.title ~= b.title then return a.title < b.title end
-        return a.key < b.key
-    end)
+    AutoSetup.SortByAddonTitle(entries)
 
     for i, entry in ipairs(entries) do
         local row = panel.addonProfileRows[i]

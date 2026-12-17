@@ -690,13 +690,23 @@ end
 
 -- What the player sees for a key: the addon's title, with the saved table's name behind it unless
 -- that is just the folder name with "DB", since an addon can have several. The key without a title.
+-- Without the title's color codes, so the form can grey it out.
 function AutoSetup.GetAddonProfilesTitle(key)
     local folder, title = FindAddOnOfKey(key)
     if not folder then return key end
-    title = title or folder
+    title = (title or folder):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     local rest = key:sub(#folder + 1):lower()
     if rest == "" or rest == "db" then return title end
     return title .. " (" .. key .. ")"
+end
+
+-- Sort a list of { key = , title = } the way the player reads it.
+function AutoSetup.SortByAddonTitle(addons)
+    table.sort(addons, function(a, b)
+        local titleA, titleB = CleanString(a.title), CleanString(b.title)
+        if titleA ~= titleB then return titleA < titleB end
+        return a.key < b.key
+    end)
 end
 
 -- The loaded addons a Profile can choose an Addon profile for: { { key = , title = } }, by title.
@@ -720,11 +730,7 @@ function AutoSetup.GetAddonsWithProfiles()
     for key in pairs(keys) do
         table.insert(addons, { key = key, title = AutoSetup.GetAddonProfilesTitle(key) })
     end
-    table.sort(addons, function(a, b)
-        local titleA, titleB = CleanString(a.title), CleanString(b.title)
-        if titleA ~= titleB then return titleA < titleB end
-        return a.key < b.key
-    end)
+    AutoSetup.SortByAddonTitle(addons)
     return addons
 end
 
@@ -758,7 +764,7 @@ local function SwitchAddonProfile(key, api, wanted)
     local names = ReadAddonProfileNames(api)
     if not names then return end
     if not tContains(names, wanted) then
-        Print(AutoSetup.GetAddonProfilesTitle(key) .. " has no profile '" .. wanted .. "' anymore, so it wasn't switched. "
+        Print(AutoSetup.GetAddonProfilesTitle(key) .. " has no addon profile '" .. wanted .. "' anymore, so it wasn't switched. "
             .. "Pick another one in the AutoSetup options.")
         return
     end
@@ -767,12 +773,12 @@ local function SwitchAddonProfile(key, api, wanted)
     local called, result = AutoSetup.CallFeatureProvider(api.SetProfile, wanted)
     if not called then return end
     if result == "reload" then
-        ShowReloadPopup("addonprofile:" .. key, title .. " switches to its profile '" .. wanted .. "'.")
+        ShowReloadPopup("addonprofile:" .. key, title .. " switches to its addon profile '" .. wanted .. "'.")
     elseif result ~= true then
-        Debug(key .. " couldn't switch to its profile '" .. wanted .. "'.")
+        Debug(key .. " couldn't switch to its addon profile '" .. wanted .. "'.")
         return
     end
-    Debug(key .. " switched to its profile '" .. wanted .. "'.")
+    Debug(key .. " switched to its addon profile '" .. wanted .. "'.")
 end
 
 local function ApplyAddonProfiles(profile, verbose)
@@ -787,7 +793,7 @@ local function ApplyAddonProfiles(profile, verbose)
         if api then
             SwitchAddonProfile(key, api, wanted)
         elseif verbose then
-            Debug("Addon not loaded, its profile isn't switched: " .. key)
+            Debug("Addon not loaded, its addon profile isn't switched: " .. key)
         end
     end
 end
