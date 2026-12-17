@@ -17,6 +17,7 @@ local CONTROLLER_CVAR = "InputDeviceInterfaceStyle"
 local ABSENT = {
     AutoSetupDB = true, -- before the first logout there is no saved file
     C_DamageMeter = true,
+    LibStub = true, -- no installed addon brings a library (FakeGame.LoadAceDB fakes it)
     QoLAPI = true, -- the QoL feature provider
 }
 
@@ -53,6 +54,8 @@ end
 --   controllerInterface the client has the controller interface (default true)
 --   damageMeter         the client has the Damage Meter, turned off (default false)
 --   inputMode           "keyboard" (default) or "controller"
+--   addons              other installed addons, all enabled: { { name = "TomTom", title = "TomTom" } };
+--                       InstallAddon gives one its code
 --   layouts             user layouts: { { name = "keyboard-pc" }, { name = "controller-pc", controller = true } }
 --   saved               AutoSetupDB as the saved file holds it (nil: first start)
 function FakeGame.new(opts)
@@ -95,6 +98,7 @@ function FakeGame.new(opts)
     self.chat = {}
     self.errors = {}
     self.otherAddons = {}
+    self.installedAddons = opts.addons or {}
     return self
 end
 
@@ -102,6 +106,55 @@ end
 -- after them with loadsAfter.
 function FakeGame:InstallAddon(load, loadsAfter)
     table.insert(self.otherAddons, { load = load, loadsAfter = loadsAfter == true })
+end
+
+-- The AceDB-3.0 of an addon loading into env, shared by all of them like the real library. It keeps
+-- what AutoSetup relies on: the list of databases, a namespace's parent, the saved table a database
+-- wraps, and that SetProfile creates a profile that doesn't exist.
+function FakeGame.LoadAceDB(env)
+    local libStub = rawget(env, "LibStub")
+    if libStub then return libStub:GetLibrary("AceDB-3.0") end
+
+    local AceDB = { db_registry = {} }
+    AceDB.New = function(_, name)
+        local sv = rawget(env, name) or {}
+        env[name] = sv
+        sv.profiles = sv.profiles or {}
+        sv.current = sv.current or "Default"
+        local db = { sv = sv }
+        db.GetProfiles = function()
+            local names, hasCurrent = {}, false
+            for profile in pairs(sv.profiles) do
+                table.insert(names, profile)
+                hasCurrent = hasCurrent or profile == sv.current
+            end
+            if not hasCurrent then table.insert(names, sv.current) end
+            return names, #names
+        end
+        db.GetCurrentProfile = function() return sv.current end
+        db.SetProfile = function(_, profile)
+            sv.current = profile
+            sv.profiles[profile] = sv.profiles[profile] or {}
+        end
+        -- A namespace has no profile functions of its own.
+        db.RegisterNamespace = function(_, namespace)
+            sv.namespaces = sv.namespaces or {}
+            sv.namespaces[namespace] = sv.namespaces[namespace] or {}
+            local child = { sv = sv.namespaces[namespace], parent = db }
+            AceDB.db_registry[child] = true
+            return child
+        end
+        AceDB.db_registry[db] = true
+        return db
+    end
+
+    env.LibStub = {
+        GetLibrary = function(_, major, silent)
+            if major == "AceDB-3.0" then return AceDB end
+            if not silent then error("no library " .. tostring(major)) end
+        end,
+    }
+    return AceDB
 end
 
 function FakeGame:LoadOtherAddons(loadsAfter)
@@ -182,6 +235,10 @@ function FakeGame:BuildEnv()
     env.wipe = function(t)
         for k in pairs(t) do t[k] = nil end
         return t
+    end
+    env.tContains = function(t, value)
+        for _, v in ipairs(t) do if v == value then return true end end
+        return false
     end
     env.CopyTable = DeepCopy
     env.CallErrorHandler = function(err) table.insert(game.errors, err) end
@@ -276,8 +333,11 @@ function FakeGame:BuildEnv()
         GetLayouts = function() return game.layouts end,
     })
 
-    -- AddOns: AutoSetup alone, enabled.
+    -- AddOns: AutoSetup and opts.addons, enabled.
     local addons = { { name = "AutoSetup", title = "AutoSetup", enabled = true } }
+    for _, addon in ipairs(self.installedAddons) do
+        table.insert(addons, { name = addon.name, title = addon.title, enabled = true })
+    end
     local function FindAddOn(nameOrIndex)
         if type(nameOrIndex) == "number" then return addons[nameOrIndex] end
         for _, addon in ipairs(addons) do
