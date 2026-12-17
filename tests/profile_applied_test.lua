@@ -108,7 +108,7 @@ return function(test, check, FakeGame)
         game:StartCombat()
         game:EndCombat()
         game:SetInputMode("controller")
-        check.eq(game:LastSelectedLayout(), "controller-pc", "layout in controller mode")
+        check.eq(game:LastSelectedLayout(), "controller-pc", "layout in the controller input mode")
         check.eq(heard, { PC }, "announcements")
     end)
 
