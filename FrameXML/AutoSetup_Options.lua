@@ -380,6 +380,25 @@ local function SetAddonProfiles(panel, addonProfiles)
     RefreshAddonProfileRows(panel)
 end
 
+-- The resolution in the form, as a profile key.
+local function GetFormResolution(panel)
+    return ((panel.resInput:GetText() or ""):gsub("%s+", ""):lower())
+end
+
+-- The game's graphics are those of the screen it runs on now, so they can only be saved for that one.
+local function UpdateSaveGraphicsButton(panel)
+    panel.saveGraphicsButton:SetEnabled(GetFormResolution(panel) == GetCurrentResolution())
+end
+
+-- The panel holds the form's Saved graphics until save (nil: none), with the resolution they belong to.
+local function SetSavedGraphics(panel, graphics, resolution)
+    panel.savedGraphics = graphics
+    panel.savedGraphicsResolution = graphics and resolution
+    panel.clearGraphicsButton:SetEnabled(graphics ~= nil)
+    panel.savedGraphicsText:SetText((graphics and "Saved graphics: |cff00ff00Yes|r" or "Saved graphics: Leave alone") ..
+        "\nEach screen needs its own. Without them it keeps the graphics of the last screen.")
+end
+
 -- "base -> target" for the profile list; "none" for no Base layout.
 local function LayoutPairText(base, target)
     return (base or "none") .. (target and (" -> " .. target) or "")
@@ -476,9 +495,11 @@ local function RefreshProfileList(panel)
 
         local addonProfilesText = data.addonProfiles and " | |cff00ff00Addon Profiles|r" or ""
 
+        local graphicsText = data.savedGraphics and " | |cff00ff00Graphics|r" or ""
+
         row.text:SetText(displayName)
         row.subtext:SetText(res .. " | Scale: " .. scaleText .. " | " .. hasAddons .. addonProfilesText ..
-            controllerText .. damageMeterText .. "\n" .. ProfileLayoutsText(data))
+            controllerText .. damageMeterText .. graphicsText .. "\n" .. ProfileLayoutsText(data))
 
         row.delBtn:SetScript("OnClick", function()
             AutoSetup.DeleteProfile(res)
@@ -499,6 +520,7 @@ local function RefreshProfileList(panel)
             SetControllerSupportState(panel, data.controllerSupport)
             SetDamageMeterState(panel, data.damageMeter)
             SetAddonProfiles(panel, data.addonProfiles)
+            SetSavedGraphics(panel, data.savedGraphics, res)
             panel.addonsInput:SetText(BuildAddonsString(data.addonSet or {}, data.featureSet or {}))
         end)
 
@@ -558,6 +580,9 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
     panel.scaleSliderText     = _G[baseName .. "ScaleSliderText"] -- the slider template's $parentText
     panel.controllerSupportButton = _G[baseName .. "ControllerSupportButton"]
     panel.damageMeterButton   = _G[baseName .. "DamageMeterButton"]
+    panel.saveGraphicsButton  = _G[baseName .. "SaveGraphicsButton"]
+    panel.clearGraphicsButton = _G[baseName .. "ClearGraphicsButton"]
+    panel.savedGraphicsText   = _G[baseName .. "SavedGraphicsText"]
     panel.addonProfilesButton = _G[baseName .. "AddonProfilesButton"]
     panel.addonProfilesContent = _G[baseName .. "AddonProfilesScrollFrameContent"]
     panel.addonsInput         = _G[baseName .. "AddonsInput"]
@@ -630,9 +655,24 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
     SetAddonProfiles(panel, nil)
     panel.addonProfilesButton:SetScript("OnClick", function(self) PickAddonWithProfiles(panel, self) end)
 
+    -- The resolution in the form and the game's own both decide whether the button works; the game's
+    -- can change with the panel open, so a click checks again.
+    SetSavedGraphics(panel, nil)
+    UpdateSaveGraphicsButton(panel)
+    panel.resInput:HookScript("OnTextChanged", function() UpdateSaveGraphicsButton(panel) end)
+    panel:HookScript("OnShow", UpdateSaveGraphicsButton)
+    panel.saveGraphicsButton:SetScript("OnClick", function()
+        UpdateSaveGraphicsButton(panel)
+        if not panel.saveGraphicsButton:IsEnabled() then return end
+        SetSavedGraphics(panel, AutoSetup.CaptureGraphics(), GetCurrentResolution())
+        ASP("Copied the current graphics. Click Save / Update to store them in the profile.")
+    end)
+    panel.clearGraphicsButton:SetScript("OnClick", function() SetSavedGraphics(panel, nil) end)
+
     if panel.useCurrentResButton then
         panel.useCurrentResButton:SetScript("OnClick", function()
             panel.resInput:SetText(GetCurrentResolution())
+            UpdateSaveGraphicsButton(panel)
             panel.resInput:ClearFocus()
         end)
     end
@@ -641,7 +681,7 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
         panel.saveButton:SetScript("OnClick", function()
             local name = panel.nameInput:GetText() or ""
             -- Profiles are looked up by the exact "WIDTHxHEIGHT" key GetCurrentResolution builds.
-            local res = (panel.resInput:GetText() or ""):gsub("%s+", ""):lower()
+            local res = GetFormResolution(panel)
             -- Hidden pickers keep what Edit put in them, so the other input mode's layouts survive
             -- a profile set to On or Off, and a client without the controller interface.
             local layouts = {}
@@ -686,6 +726,15 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
             profile.controllerSupport = controllerSupport
             profile.damageMeter = panel.damageMeterState
             profile.addonProfiles = next(panel.addonProfiles) and CopyTable(panel.addonProfiles) or nil
+            -- Graphics of another screen (the resolution was changed after Edit or after copying them)
+            -- aren't stored; the profile keeps what it had.
+            if panel.savedGraphics and panel.savedGraphicsResolution ~= res then
+                ASP("The form's saved graphics belong to " .. panel.savedGraphicsResolution ..
+                    ", so they weren't stored for " .. res .. ".")
+            else
+                profile.savedGraphics = panel.savedGraphics and CopyTable(panel.savedGraphics) or nil
+            end
+            SetSavedGraphics(panel, profile.savedGraphics, res)
             local addons, features = SplitFeatures(ParseAddonsString(addonsStr))
             profile.addonSet = ResolveAddonNames(addons)
             profile.featureSet = features
@@ -706,6 +755,7 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
             SetControllerSupportState(panel, nil)
             SetDamageMeterState(panel, nil)
             SetAddonProfiles(panel, nil)
+            SetSavedGraphics(panel, nil)
             panel.addonsInput:SetText("")
         end)
     end

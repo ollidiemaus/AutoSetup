@@ -53,6 +53,7 @@ end
 --   resolution          "1920x1080" (default)
 --   controllerInterface the client has the controller interface (default true)
 --   damageMeter         the client has the Damage Meter, turned off (default false)
+--   cvars               more CVars the client has: { RenderScale = "1" }; reading any other gives nil
 --   inputMode           "keyboard" (default) or "controller"
 --   addons              other installed addons, all enabled: { { name = "TomTom", title = "TomTom" } };
 --                       InstallAddon gives one its code
@@ -65,10 +66,13 @@ function FakeGame.new(opts)
     self.controllerInterface = opts.controllerInterface ~= false
     self.style = (opts.inputMode == "controller") and GAMEPAD or MKB
     self.cvars = { uiScale = "1.0" }
+    for name, value in pairs(opts.cvars or {}) do self.cvars[name] = value end
     if self.controllerInterface then self.cvars[CONTROLLER_CVAR] = tostring(self.style) end
     self.damageMeter = opts.damageMeter == true
     if self.damageMeter then self.cvars.damageMeterEnabled = "0" end
     self.blockControllerCVar = false -- the game refuses the addon's SetCVar on the input mode
+    self.refusedCVars = {} -- [name] = true: the game ignores a value for it without an error
+    self.cvarEffects = {}  -- [name] = { [other] = value }: writing the CVar also changes these
     self.saved = DeepCopy(opts.saved)
 
     -- Edit Mode: the presets first, then the user's layouts, as EditModeManagerFrame:GetLayouts() has them.
@@ -260,7 +264,9 @@ function FakeGame:BuildEnv()
         value = tostring(value)
         table.insert(game.cvarSets, { name, value })
         if name == CONTROLLER_CVAR and game.blockControllerCVar then return false end
+        if game.refusedCVars[name] then return false end
         game.cvars[name] = value
+        for other, otherValue in pairs(game.cvarEffects[name] or {}) do game.cvars[other] = otherValue end
         return true
     end
     env.GetCVar, env.SetCVar = GetCVar, SetCVar

@@ -61,6 +61,18 @@
                         </Anchor>
                     </Anchors>
                 </FontString>
+                <FontString name="$parentSavedGraphicsText" inherits="GameFontHighlightSmall" justifyH="LEFT" justifyV="TOP">
+                    <Size>
+                        <AbsDimension x="200" y="42"/>
+                    </Size>
+                    <Anchors>
+                        <Anchor point="TOPLEFT">
+                            <Offset>
+                                <AbsDimension x="460" y="-205"/>
+                            </Offset>
+                        </Anchor>
+                    </Anchors>
+                </FontString>
             </Layer>
         </Layers>
 
@@ -199,6 +211,33 @@
                 </Anchors>
             </Button>
 
+            <!-- Saved graphics: copy the game's graphics into the form, or clear them -->
+            <Button name="$parentSaveGraphicsButton" inherits="GameMenuButtonTemplate" text="Save current graphics">
+                <Size>
+                    <AbsDimension x="144" y="22"/>
+                </Size>
+                <Anchors>
+                    <Anchor point="TOPLEFT">
+                        <Offset>
+                            <AbsDimension x="460" y="-180"/>
+                        </Offset>
+                    </Anchor>
+                </Anchors>
+            </Button>
+
+            <Button name="$parentClearGraphicsButton" inherits="GameMenuButtonTemplate" text="Clear">
+                <Size>
+                    <AbsDimension x="52" y="22"/>
+                </Size>
+                <Anchors>
+                    <Anchor point="LEFT" relativeTo="$parentSaveGraphicsButton" relativePoint="RIGHT">
+                        <Offset>
+                            <AbsDimension x="4" y="0"/>
+                        </Offset>
+                    </Anchor>
+                </Anchors>
+            </Button>
+
             <!-- Addon profiles: the addons the Profile chooses one for; AutoSetup_Options.lua adds the rows -->
             <Button name="$parentAddonProfilesButton" inherits="GameMenuButtonTemplate" text="Add">
                 <Size>
@@ -207,7 +246,7 @@
                 <Anchors>
                     <Anchor point="TOPLEFT">
                         <Offset>
-                            <AbsDimension x="600" y="-186"/>
+                            <AbsDimension x="600" y="-250"/>
                         </Offset>
                     </Anchor>
                 </Anchors>
@@ -231,12 +270,12 @@
 
             <ScrollFrame name="$parentAddonProfilesScrollFrame" inherits="UIPanelScrollFrameTemplate">
                 <Size>
-                    <AbsDimension x="180" y="126"/>
+                    <AbsDimension x="180" y="62"/>
                 </Size>
                 <Anchors>
                     <Anchor point="TOPLEFT">
                         <Offset>
-                            <AbsDimension x="460" y="-212"/>
+                            <AbsDimension x="460" y="-276"/>
                         </Offset>
                     </Anchor>
                 </Anchors>
