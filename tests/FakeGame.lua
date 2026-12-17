@@ -17,6 +17,7 @@ local CONTROLLER_CVAR = "InputDeviceInterfaceStyle"
 local ABSENT = {
     AutoSetupDB = true, -- before the first logout there is no saved file
     C_DamageMeter = true,
+    LibStub = true, -- no installed addon brings a library (FakeGame.LoadAceDB fakes it)
     QoLAPI = true, -- the QoL feature provider
 }
 
@@ -51,7 +52,11 @@ end
 -- opts:
 --   resolution          "1920x1080" (default)
 --   controllerInterface the client has the controller interface (default true)
+--   damageMeter         the client has the Damage Meter, turned off (default false)
+--   cvars               more CVars the client has: { RenderScale = "1" }; reading any other gives nil
 --   inputMode           "keyboard" (default) or "controller"
+--   addons              other installed addons, all enabled: { { name = "TomTom", title = "TomTom" } };
+--                       InstallAddon gives one its code
 --   layouts             user layouts: { { name = "keyboard-pc" }, { name = "controller-pc", controller = true } }
 --   saved               AutoSetupDB as the saved file holds it (nil: first start)
 function FakeGame.new(opts)
@@ -61,8 +66,13 @@ function FakeGame.new(opts)
     self.controllerInterface = opts.controllerInterface ~= false
     self.style = (opts.inputMode == "controller") and GAMEPAD or MKB
     self.cvars = { uiScale = "1.0" }
+    for name, value in pairs(opts.cvars or {}) do self.cvars[name] = value end
     if self.controllerInterface then self.cvars[CONTROLLER_CVAR] = tostring(self.style) end
+    self.damageMeter = opts.damageMeter == true
+    if self.damageMeter then self.cvars.damageMeterEnabled = "0" end
     self.blockControllerCVar = false -- the game refuses the addon's SetCVar on the input mode
+    self.refusedCVars = {} -- [name] = true: the game ignores a value for it without an error
+    self.cvarEffects = {}  -- [name] = { [other] = value }: writing the CVar also changes these
     self.saved = DeepCopy(opts.saved)
 
     -- Edit Mode: the presets first, then the user's layouts, as EditModeManagerFrame:GetLayouts() has them.
@@ -91,7 +101,70 @@ function FakeGame.new(opts)
     self.popupText = nil
     self.chat = {}
     self.errors = {}
+    self.otherAddons = {}
+    self.installedAddons = opts.addons or {}
     return self
+end
+
+-- Install another addon: load(env) runs at every login and reload, before AutoSetup's files, or
+-- after them with loadsAfter.
+function FakeGame:InstallAddon(load, loadsAfter)
+    table.insert(self.otherAddons, { load = load, loadsAfter = loadsAfter == true })
+end
+
+-- The AceDB-3.0 of an addon loading into env, shared by all of them like the real library. It keeps
+-- what AutoSetup relies on: the list of databases, a namespace's parent, the saved table a database
+-- wraps, and that SetProfile creates a profile that doesn't exist.
+function FakeGame.LoadAceDB(env)
+    local libStub = rawget(env, "LibStub")
+    if libStub then return libStub:GetLibrary("AceDB-3.0") end
+
+    local AceDB = { db_registry = {} }
+    AceDB.New = function(_, name)
+        local sv = rawget(env, name) or {}
+        env[name] = sv
+        sv.profiles = sv.profiles or {}
+        sv.current = sv.current or "Default"
+        local db = { sv = sv }
+        db.GetProfiles = function()
+            local names, hasCurrent = {}, false
+            for profile in pairs(sv.profiles) do
+                table.insert(names, profile)
+                hasCurrent = hasCurrent or profile == sv.current
+            end
+            if not hasCurrent then table.insert(names, sv.current) end
+            return names, #names
+        end
+        db.GetCurrentProfile = function() return sv.current end
+        db.SetProfile = function(_, profile)
+            sv.current = profile
+            sv.profiles[profile] = sv.profiles[profile] or {}
+        end
+        -- A namespace has no profile functions of its own.
+        db.RegisterNamespace = function(_, namespace)
+            sv.namespaces = sv.namespaces or {}
+            sv.namespaces[namespace] = sv.namespaces[namespace] or {}
+            local child = { sv = sv.namespaces[namespace], parent = db }
+            AceDB.db_registry[child] = true
+            return child
+        end
+        AceDB.db_registry[db] = true
+        return db
+    end
+
+    env.LibStub = {
+        GetLibrary = function(_, major, silent)
+            if major == "AceDB-3.0" then return AceDB end
+            if not silent then error("no library " .. tostring(major)) end
+        end,
+    }
+    return AceDB
+end
+
+function FakeGame:LoadOtherAddons(loadsAfter)
+    for _, addon in ipairs(self.otherAddons) do
+        if addon.loadsAfter == loadsAfter then addon.load(self.env) end
+    end
 end
 
 function FakeGame:SelectPresetForStyle()
@@ -167,6 +240,10 @@ function FakeGame:BuildEnv()
         for k in pairs(t) do t[k] = nil end
         return t
     end
+    env.tContains = function(t, value)
+        for _, v in ipairs(t) do if v == value then return true end end
+        return false
+    end
     env.CopyTable = DeepCopy
     env.CallErrorHandler = function(err) table.insert(game.errors, err) end
     env.SlashCmdList = {}
@@ -187,7 +264,9 @@ function FakeGame:BuildEnv()
         value = tostring(value)
         table.insert(game.cvarSets, { name, value })
         if name == CONTROLLER_CVAR and game.blockControllerCVar then return false end
+        if game.refusedCVars[name] then return false end
         game.cvars[name] = value
+        for other, otherValue in pairs(game.cvarEffects[name] or {}) do game.cvars[other] = otherValue end
         return true
     end
     env.GetCVar, env.SetCVar = GetCVar, SetCVar
@@ -200,6 +279,7 @@ function FakeGame:BuildEnv()
     else
         absent.C_InputInterfaceStyle = true
     end
+    if self.damageMeter then env.C_DamageMeter = Strict("C_DamageMeter", {}) end
     env.C_EventUtils = Strict("C_EventUtils", { IsEventValid = function() return true end })
 
     -- Combat and units
@@ -221,7 +301,25 @@ function FakeGame:BuildEnv()
         end,
     })
     env.EventRegistry = Strict("EventRegistry", {
-        RegisterCallback = function(_, event, fn) game.callbacks[event] = fn end,
+        -- Like CallbackRegistryMixin: an owner has one callback per event and is passed to it first,
+        -- and an error in a callback reaches neither the other callbacks nor whoever triggered.
+        RegisterCallback = function(_, event, fn, owner)
+            owner = owner or {}
+            local callbacks = game.callbacks[event] or {}
+            game.callbacks[event] = callbacks
+            for i = #callbacks, 1, -1 do
+                if callbacks[i].owner == owner then table.remove(callbacks, i) end
+            end
+            table.insert(callbacks, { owner = owner, fn = fn })
+        end,
+        TriggerEvent = function(_, event, ...)
+            local callbacks = {}
+            for i, callback in ipairs(game.callbacks[event] or {}) do callbacks[i] = callback end
+            for _, callback in ipairs(callbacks) do
+                local ok, err = pcall(callback.fn, callback.owner, ...)
+                if not ok then table.insert(game.errors, err) end
+            end
+        end,
     })
 
     -- Edit Mode
@@ -241,8 +339,11 @@ function FakeGame:BuildEnv()
         GetLayouts = function() return game.layouts end,
     })
 
-    -- AddOns: AutoSetup alone, enabled.
+    -- AddOns: AutoSetup and opts.addons, enabled.
     local addons = { { name = "AutoSetup", title = "AutoSetup", enabled = true } }
+    for _, addon in ipairs(self.installedAddons) do
+        table.insert(addons, { name = addon.name, title = addon.title, enabled = true })
+    end
     local function FindAddOn(nameOrIndex)
         if type(nameOrIndex) == "number" then return addons[nameOrIndex] end
         for _, addon in ipairs(addons) do
@@ -316,12 +417,14 @@ function FakeGame:Login()
     self.lockdown, self.inCombat, self.target, self.softEnemy = false, false, false, false
     self.env = self:BuildEnv()
 
+    self:LoadOtherAddons(false)
     local ns = {}
     for _, path in ipairs(TocLuaFiles("AutoSetup.toc")) do
         local chunk = assert(loadfile(path))
         setfenv(chunk, self.env)
         chunk("AutoSetup", ns)
     end
+    self:LoadOtherAddons(true)
 
     self:Fire("ADDON_LOADED", "AutoSetup")
     self:Fire("PLAYER_LOGIN")
@@ -358,6 +461,13 @@ function FakeGame:SetInputMode(mode)
     local active = self.layouts[self.activeLayout]
     if (active.interfaceStyle or MKB) ~= self.style then self:SelectPresetForStyle() end
     self:Fire("INPUT_DEVICE_INTERFACE_TRANSITION")
+    self:RunTimers()
+end
+
+-- The window or screen changes size.
+function FakeGame:SetResolution(resolution)
+    self.resolution = resolution
+    self:Fire("DISPLAY_SIZE_CHANGED")
     self:RunTimers()
 end
 

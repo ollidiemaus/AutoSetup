@@ -139,29 +139,29 @@ local function GetLayoutNames(controller)
     return names
 end
 
--- Shared popup for picking layouts
-local layoutPopup
-local layoutPopupButtons = {}
+-- Shared popup for picking one entry of a list: layouts, addons and their profiles. A plain frame,
+-- not a dropdown menu, which has frozen the game on WoW Forever (see the Damage Meter button).
+local pickPopup
+local pickPopupButtons = {}
 
-local function HideLayoutPopup()
-    if layoutPopup then
-        layoutPopup:Hide()
+local function HidePickPopup()
+    if pickPopup then
+        pickPopup:Hide()
     end
 end
 
-local function ShowLayoutPopup(anchorButton, targetEditBox, controller)
-    if not targetEditBox then return end
-
+-- entries: { { text = , value = } }; onPick(value) runs after the popup has closed.
+local function ShowPickPopup(anchorButton, entries, onPick)
     -- Toggle behavior: clicking the same button again hides the popup
-    if layoutPopup and layoutPopup:IsShown() and layoutPopup.anchorButton == anchorButton then
-        HideLayoutPopup()
+    if pickPopup and pickPopup:IsShown() and pickPopup.anchorButton == anchorButton then
+        HidePickPopup()
         return
     end
 
-    if not layoutPopup then
-        layoutPopup = CreateFrame("Frame", "AutoSetupLayoutPopup", UIParent, "BackdropTemplate")
-        layoutPopup:SetSize(220, 220)
-        layoutPopup:SetBackdrop({
+    if not pickPopup then
+        pickPopup = CreateFrame("Frame", "AutoSetupPickPopup", UIParent, "BackdropTemplate")
+        pickPopup:SetSize(220, 220)
+        pickPopup:SetBackdrop({
             bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
             edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
             tile = true,
@@ -169,58 +169,74 @@ local function ShowLayoutPopup(anchorButton, targetEditBox, controller)
             edgeSize = 16,
             insets = { left = 4, right = 4, top = 4, bottom = 4 },
         })
-        layoutPopup:SetFrameStrata("TOOLTIP")
+        pickPopup:SetFrameStrata("TOOLTIP")
+        pickPopup:SetClampedToScreen(true) -- the Addon profiles button sits at the panel's right edge
 
         -- Close button in the top-right
-        local close = CreateFrame("Button", nil, layoutPopup, "UIPanelCloseButton")
+        local close = CreateFrame("Button", nil, pickPopup, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -3, -3)
-        close:SetScript("OnClick", HideLayoutPopup)
+        close:SetScript("OnClick", HidePickPopup)
 
-        local scroll = CreateFrame("ScrollFrame", nil, layoutPopup, "UIPanelScrollFrameTemplate")
+        local scroll = CreateFrame("ScrollFrame", nil, pickPopup, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", 10, -10)
         scroll:SetPoint("BOTTOMRIGHT", -30, 10)
         local content = CreateFrame("Frame", nil, scroll)
         content:SetSize(180, 400)
         scroll:SetScrollChild(content)
-        layoutPopup.scroll = scroll
-        layoutPopup.content = content
+        pickPopup.scroll = scroll
+        pickPopup.content = content
     end
 
-    layoutPopup:ClearAllPoints()
-    layoutPopup:SetPoint("TOPLEFT", anchorButton, "BOTTOMLEFT", 0, -2)
-    layoutPopup.anchorButton = anchorButton
+    pickPopup:ClearAllPoints()
+    pickPopup:SetPoint("TOPLEFT", anchorButton, "BOTTOMLEFT", 0, -2)
+    pickPopup.anchorButton = anchorButton
 
     -- Hide existing item buttons
-    for _, btn in ipairs(layoutPopupButtons) do
+    for _, btn in ipairs(pickPopupButtons) do
         btn:Hide()
     end
 
-    local layouts = GetLayoutNames(controller)
-    if #layouts == 0 then
-        ASP(controller and "No controller Edit Mode layouts found. Open Edit Mode in the controller interface and save a layout."
-            or "No Edit Mode layouts found. Open Edit Mode once and save a layout.")
-    end
-
     local y = 0
-    for i, name in ipairs(layouts) do
-        local btn = layoutPopupButtons[i]
+    for i, entry in ipairs(entries) do
+        local btn = pickPopupButtons[i]
         if not btn then
-            btn = CreateFrame("Button", nil, layoutPopup.content, "GameMenuButtonTemplate")
+            btn = CreateFrame("Button", nil, pickPopup.content, "GameMenuButtonTemplate")
             btn:SetSize(180, 20)
-            layoutPopupButtons[i] = btn
+            pickPopupButtons[i] = btn
         end
         btn:SetPoint("TOPLEFT", 0, -y)
-        btn:SetText(name)
+        btn:SetText(entry.text)
+        local label = btn:GetFontString()
+        label:SetWidth(170)
+        label:SetWordWrap(false)
         btn:SetScript("OnClick", function()
-            targetEditBox:SetText(name)
-            HideLayoutPopup()
+            HidePickPopup()
+            onPick(entry.value)
         end)
         btn:Show()
         y = y + 22
     end
 
-    layoutPopup.content:SetHeight(math.max(y, 20))
-    layoutPopup:Show()
+    pickPopup.content:SetHeight(math.max(y, 20))
+    pickPopup:Show()
+end
+
+-- Entries for ShowPickPopup where the name is the value too.
+local function NameEntries(names)
+    local entries = {}
+    for _, name in ipairs(names) do
+        table.insert(entries, { text = name, value = name })
+    end
+    return entries
+end
+
+local function ShowLayoutPopup(anchorButton, targetEditBox, controller)
+    local entries = NameEntries(GetLayoutNames(controller))
+    if #entries == 0 then
+        ASP(controller and "No controller Edit Mode layouts found. Open Edit Mode in the controller interface and save a layout."
+            or "No Edit Mode layouts found. Open Edit Mode once and save a layout.")
+    end
+    ShowPickPopup(anchorButton, entries, function(name) targetEditBox:SetText(name) end)
 end
 
 -- The panel holds the form's state until save: true = On, false = Off, nil = Leave alone.
@@ -248,7 +264,7 @@ end
 -- Show the pickers of the shown input modes, stacked from the top so none leaves a gap. The popup
 -- may belong to a picker that goes, so it closes.
 local function UpdateLayoutPickers(panel)
-    HideLayoutPopup()
+    HidePickPopup()
     local keyboard, controller = ShownInputModes(panel.controllerSupportState)
     local y = -150
     for _, picker in ipairs(panel.layoutPickers) do
@@ -271,6 +287,120 @@ local function SetControllerSupportState(panel, state)
     local stateText = state == nil and "Leave alone" or state and "On" or "Off"
     panel.controllerSupportButton:SetText("Controller support: " .. stateText)
     UpdateLayoutPickers(panel)
+end
+
+-- The panel holds the form's choices until save: panel.addonProfiles, [addon key] = Addon profile
+-- name. Only these addons are listed; one that isn't loaded shows greyed out and keeps its choice.
+local RefreshAddonProfileRows
+
+local function PickAddonProfile(panel, anchorButton, key)
+    local title = AutoSetup.GetAddonProfilesTitle(key)
+    if not AutoSetup.IsAddonWithProfilesLoaded(key) then
+        ASP(title .. " isn't loaded, so its addon profiles can't be listed. The choice is kept.")
+        return
+    end
+    local entries = NameEntries(AutoSetup.GetAddonProfileNames(key) or {})
+    if #entries == 0 then
+        ASP(title .. " lists no addon profiles.")
+        return
+    end
+    ShowPickPopup(anchorButton, entries, function(name)
+        panel.addonProfiles[key] = name
+        RefreshAddonProfileRows(panel)
+    end)
+end
+
+local function PickAddonWithProfiles(panel, anchorButton)
+    local entries = {}
+    for _, addon in ipairs(AutoSetup.GetAddonsWithProfiles()) do
+        if not panel.addonProfiles[addon.key] then
+            table.insert(entries, { text = addon.title, value = addon.key })
+        end
+    end
+    if #entries == 0 then
+        ASP(next(panel.addonProfiles) and "No other loaded addon has addon profiles AutoSetup can switch."
+            or "No loaded addon has addon profiles AutoSetup can switch.")
+        return
+    end
+    ShowPickPopup(anchorButton, entries, function(key) PickAddonProfile(panel, anchorButton, key) end)
+end
+
+local function CreateAddonProfileRow(panel)
+    local row = CreateFrame("Button", nil, panel.addonProfilesContent)
+    row:SetSize(180, 20)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+    row.removeButton = CreateFrame("Button", nil, row, "UIPanelCloseButton")
+    row.removeButton:SetSize(20, 20)
+    row.removeButton:SetPoint("RIGHT")
+
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 2, 0)
+    row.text:SetPoint("RIGHT", row.removeButton, "LEFT", -2, 0)
+    row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)
+    return row
+end
+
+function RefreshAddonProfileRows(panel)
+    HidePickPopup() -- it may hang off a row that goes
+    for _, row in ipairs(panel.addonProfileRows) do row:Hide() end
+
+    local entries = {}
+    for key, name in pairs(panel.addonProfiles) do
+        table.insert(entries, { key = key, name = name, title = AutoSetup.GetAddonProfilesTitle(key) })
+    end
+    AutoSetup.SortByAddonTitle(entries)
+
+    for i, entry in ipairs(entries) do
+        local row = panel.addonProfileRows[i]
+        if not row then
+            row = CreateAddonProfileRow(panel)
+            row:SetPoint("TOPLEFT", 0, -(i - 1) * 22)
+            panel.addonProfileRows[i] = row
+        end
+        local text = entry.title .. ": " .. entry.name
+        if not AutoSetup.IsAddonWithProfilesLoaded(entry.key) then
+            text = "|cff888888" .. text .. " (not loaded)|r"
+        end
+        row.text:SetText(text)
+        row:SetScript("OnClick", function(self) PickAddonProfile(panel, self, entry.key) end)
+        row.removeButton:SetScript("OnClick", function()
+            panel.addonProfiles[entry.key] = nil
+            RefreshAddonProfileRows(panel)
+        end)
+        row:Show()
+    end
+    panel.addonProfilesContent:SetHeight(math.max(#entries * 22, 20))
+end
+
+-- addonProfiles: a Profile's saved choices, nil for none. The form works on a copy.
+local function SetAddonProfiles(panel, addonProfiles)
+    panel.addonProfiles = AutoSetup.ResolveAddonProfiles(addonProfiles)
+    RefreshAddonProfileRows(panel)
+end
+
+-- The resolution in the form, as a profile key.
+local function GetFormResolution(panel)
+    return ((panel.resInput:GetText() or ""):gsub("%s+", ""):lower())
+end
+
+-- The game's graphics are those of the screen it runs on now, so they can only be saved for that one.
+local function IsFormForCurrentResolution(panel)
+    return GetFormResolution(panel) == GetCurrentResolution()
+end
+
+local function UpdateSaveGraphicsButton(panel)
+    panel.saveGraphicsButton:SetEnabled(IsFormForCurrentResolution(panel))
+end
+
+-- The panel holds the form's Saved graphics until save (nil: none), with the resolution they belong to.
+local function SetSavedGraphics(panel, graphics, resolution)
+    panel.savedGraphics = graphics
+    panel.savedGraphicsResolution = graphics and resolution
+    panel.clearGraphicsButton:SetEnabled(graphics ~= nil)
+    panel.savedGraphicsText:SetText((graphics and "Saved graphics: |cff00ff00Yes|r" or "Saved graphics: Leave alone") ..
+        "\nEach screen needs its own, or it keeps the last screen's graphics.")
 end
 
 -- "base -> target" for the profile list; "none" for no Base layout.
@@ -367,9 +497,13 @@ local function RefreshProfileList(panel)
             damageMeterText = data.damageMeter and " | |cff00ff00Meter On|r" or " | |cffff0000Meter Off|r"
         end
 
+        local addonProfilesText = data.addonProfiles and " | |cff00ff00Addon Profiles|r" or ""
+
+        local graphicsText = data.savedGraphics and " | |cff00ff00Graphics|r" or ""
+
         row.text:SetText(displayName)
-        row.subtext:SetText(res .. " | Scale: " .. scaleText .. " | " .. hasAddons .. controllerText ..
-            damageMeterText .. "\n" .. ProfileLayoutsText(data))
+        row.subtext:SetText(res .. " | Scale: " .. scaleText .. " | " .. hasAddons .. addonProfilesText ..
+            controllerText .. damageMeterText .. graphicsText .. "\n" .. ProfileLayoutsText(data))
 
         row.delBtn:SetScript("OnClick", function()
             AutoSetup.DeleteProfile(res)
@@ -389,6 +523,8 @@ local function RefreshProfileList(panel)
             SetScaleOverride(panel, data.scale)
             SetControllerSupportState(panel, data.controllerSupport)
             SetDamageMeterState(panel, data.damageMeter)
+            SetAddonProfiles(panel, data.addonProfiles)
+            SetSavedGraphics(panel, data.savedGraphics, res)
             panel.addonsInput:SetText(BuildAddonsString(data.addonSet or {}, data.featureSet or {}))
         end)
 
@@ -448,6 +584,11 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
     panel.scaleSliderText     = _G[baseName .. "ScaleSliderText"] -- the slider template's $parentText
     panel.controllerSupportButton = _G[baseName .. "ControllerSupportButton"]
     panel.damageMeterButton   = _G[baseName .. "DamageMeterButton"]
+    panel.saveGraphicsButton  = _G[baseName .. "SaveGraphicsButton"]
+    panel.clearGraphicsButton = _G[baseName .. "ClearGraphicsButton"]
+    panel.savedGraphicsText   = _G[baseName .. "SavedGraphicsText"]
+    panel.addonProfilesButton = _G[baseName .. "AddonProfilesButton"]
+    panel.addonProfilesContent = _G[baseName .. "AddonProfilesScrollFrameContent"]
     panel.addonsInput         = _G[baseName .. "AddonsInput"]
     panel.saveButton          = _G[baseName .. "SaveButton"]
     panel.clearButton         = _G[baseName .. "ClearButton"]
@@ -514,9 +655,31 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
         end
     end)
 
+    panel.addonProfileRows = {}
+    SetAddonProfiles(panel, nil)
+    panel.addonProfilesButton:SetScript("OnClick", function(self) PickAddonWithProfiles(panel, self) end)
+
+    -- The resolution in the form and the game's own both decide whether the button works; the game's
+    -- can change with the panel open (deferred: the new size may lag the event by a frame).
+    SetSavedGraphics(panel, nil)
+    UpdateSaveGraphicsButton(panel)
+    panel.resInput:HookScript("OnTextChanged", function() UpdateSaveGraphicsButton(panel) end)
+    panel:HookScript("OnShow", UpdateSaveGraphicsButton)
+    panel:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    panel:SetScript("OnEvent", function()
+        C_Timer.After(0.1, function() UpdateSaveGraphicsButton(panel) end)
+    end)
+    panel.saveGraphicsButton:SetScript("OnClick", function()
+        if not IsFormForCurrentResolution(panel) then return end
+        SetSavedGraphics(panel, AutoSetup.CaptureGraphics(), GetCurrentResolution())
+        ASP("Copied the current graphics. Click Save / Update to store them in the profile.")
+    end)
+    panel.clearGraphicsButton:SetScript("OnClick", function() SetSavedGraphics(panel, nil) end)
+
     if panel.useCurrentResButton then
         panel.useCurrentResButton:SetScript("OnClick", function()
             panel.resInput:SetText(GetCurrentResolution())
+            UpdateSaveGraphicsButton(panel)
             panel.resInput:ClearFocus()
         end)
     end
@@ -525,7 +688,7 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
         panel.saveButton:SetScript("OnClick", function()
             local name = panel.nameInput:GetText() or ""
             -- Profiles are looked up by the exact "WIDTHxHEIGHT" key GetCurrentResolution builds.
-            local res = (panel.resInput:GetText() or ""):gsub("%s+", ""):lower()
+            local res = GetFormResolution(panel)
             -- Hidden pickers keep what Edit put in them, so the other input mode's layouts survive
             -- a profile set to On or Off, and a client without the controller interface.
             local layouts = {}
@@ -569,6 +732,16 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
             profile.scale = scale
             profile.controllerSupport = controllerSupport
             profile.damageMeter = panel.damageMeterState
+            profile.addonProfiles = next(panel.addonProfiles) and CopyTable(panel.addonProfiles) or nil
+            -- Graphics of another screen (the resolution was changed after Edit or after copying them)
+            -- aren't stored; the profile keeps what it had.
+            if panel.savedGraphics and panel.savedGraphicsResolution ~= res then
+                ASP("The form's saved graphics belong to " .. panel.savedGraphicsResolution ..
+                    ", so they weren't stored for " .. res .. ".")
+            else
+                profile.savedGraphics = panel.savedGraphics and CopyTable(panel.savedGraphics) or nil
+            end
+            SetSavedGraphics(panel, profile.savedGraphics, res)
             local addons, features = SplitFeatures(ParseAddonsString(addonsStr))
             profile.addonSet = ResolveAddonNames(addons)
             profile.featureSet = features
@@ -588,6 +761,8 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
             SetScaleOverride(panel, nil)
             SetControllerSupportState(panel, nil)
             SetDamageMeterState(panel, nil)
+            SetAddonProfiles(panel, nil)
+            SetSavedGraphics(panel, nil)
             panel.addonsInput:SetText("")
         end)
     end
@@ -621,5 +796,5 @@ function AutoSetup_OptionsPanel_OnLoad(panel)
     -- Save and delete refresh it while it's open.
     panel:HookScript("OnShow", AutoSetup.RefreshOptionsList)
     -- The popup hangs off UIParent, so it wouldn't close with the settings by itself.
-    panel:HookScript("OnHide", HideLayoutPopup)
+    panel:HookScript("OnHide", HidePickPopup)
 end

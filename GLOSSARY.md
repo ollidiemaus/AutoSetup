@@ -35,3 +35,11 @@ _Avoid_: Showing or hiding the Damage Meter (in Edit Mode)
 **Leave alone**:
 A Profile's default for a setting: applying the Profile doesn't change that setting, so it keeps whatever value it had. It's different from a Profile that asks for on or off.
 _Avoid_: Default, unset
+
+**Saved graphics**:
+A Profile's copy of the game's graphics settings, taken when the player asks for it and put back whenever the Profile applies. Changing the game's graphics later doesn't change the copy. A Profile without it leaves graphics alone. Which monitor, window mode and resolution the game uses is never part of it, and the UI scale is a separate setting of the Profile.
+_Avoid_: Graphics preset, graphics profile
+
+**Addon profile**:
+A named set of settings that another addon keeps for itself. A Profile can choose one for each such addon, for all characters, or leave the addon alone. "Profile" alone always means AutoSetup's.
+_Avoid_: Profile (for another addon's), external profile

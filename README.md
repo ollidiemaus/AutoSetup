@@ -11,6 +11,8 @@ Works on Retail and WoW Forever.
 - **Edit Mode layout**, with an optional second one for when you're in combat or have a target
 - **UI scale**
 - **Addons** to turn on or off
+- **Other addons' profiles**, such as your action bars or nameplates (any addon that uses AceDB, and many do)
+- **Graphics settings**, such as full quality on the PC and lower on the Steam Deck
 - **Damage Meter** on or off
 - **Controller support** on or off, with separate layouts for keyboard and controller (WoW Forever only)
 
@@ -31,3 +33,7 @@ In the AddOns box, separate names with commas and put `!` in front of an addon t
 - If your resolution or profile changes in the middle of a fight, AutoSetup waits until combat ends.
 - With controller support set to On or Off, the UI may reload once by itself at login, and the game may show an "action blocked" error. The switch still works.
 - Something not working? `/autosetup debug` shows what AutoSetup did.
+
+## For addon authors
+
+Let players pick your addon's profile in AutoSetup, or react when a profile is applied: see [the guide](https://github.com/ollidiemaus/AutoSetup/blob/main/docs/addon-authors.md).

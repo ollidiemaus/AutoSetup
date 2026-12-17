@@ -152,7 +152,7 @@ return function(test, check, FakeGame)
         check.eq(game.selectedLayouts, { "keyboard-pc" }, "while Edit Mode is open")
 
         game.editModeOpen = false
-        game.callbacks["EditMode.Exit"]()
+        game.env.EventRegistry:TriggerEvent("EditMode.Exit")
         game:RunTimers()
         check.eq(game:LastSelectedLayout(), "controller-pc", "after leaving Edit Mode")
     end)
