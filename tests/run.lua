@@ -10,6 +10,7 @@ local FILES = {
     "tests/layouts_test.lua",
     "tests/controller_support_test.lua",
     "tests/profile_applied_test.lua",
+    "tests/addon_profiles_test.lua",
 }
 if arg and #arg > 0 then FILES = arg end
 

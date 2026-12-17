@@ -6,6 +6,7 @@ AutoSetup is a World of Warcraft addon that automatically applies **per‑resolu
 - **UI scale**
 - **AddOn enable/disable sets**
 - **The game's Damage Meter** (on, off or left alone)
+- **Other addons' own profiles** (action bars, nameplates, unit frames, ...)
 
 When you play on different devices (e.g. PC monitor, laptop, Steam Deck, TV) that run WoW at different resolutions, AutoSetup detects the current resolution and applies the right profile without you touching Edit Mode or the AddOns screen.
 
@@ -54,6 +55,13 @@ AutoSetup removes that friction: once profiles are configured, you log in and ju
   - Each profile can turn the game's Damage Meter on or off, or leave it alone, which is what a new profile does. No reload needed.
   - It is the same switch as the game's advanced options, not Edit Mode's Damage Meter checkbox, which only controls the preview shown while placing it.
   - Leave alone changes nothing, and nothing restores an earlier value: a profile that needs the Damage Meter on after a profile that turned it off should say On.
+
+- **Addon profiles**
+  - Many addons keep named profiles of their own. A profile here can choose one for each such addon, so they follow the screen too.
+  - Works with every loaded addon that keeps its settings in AceDB (a library many addons use) and with any addon that registers with AutoSetup (see "For addon authors").
+  - Addons are switched live whenever the profile applies; in combat the switch waits until combat ends. If an addon says it needs a reload, the reload popup comes up. AceDB can't say so: if such an addon looks half switched, `/reload`.
+  - Addons you don't choose for are left alone. AutoSetup never creates an addon profile: if a chosen one no longer exists, it tells you in chat and changes nothing.
+  - The choice applies to all your characters. Leave out an addon that should have a different profile per character, or that switches its profile by specialization itself.
 
 - **Controller support per profile (WoW Forever only)**
   - Leave alone (the default for a new profile), On or Off: which input mode the game starts in for this resolution. Leave alone never changes it, so you can switch between keyboard and controller freely on one screen.
@@ -107,7 +115,11 @@ In the options panel:
    - Click the button to step through `Controller support: Leave alone`, `On` and `Off`.
    - Leave alone shows both the keyboard and the controller layouts; On shows only the controller ones, Off only the keyboard ones.
    - With On or Off, AutoSetup switches the input mode at the next login/reload and reloads the UI once by itself to finish. Mid-session (e.g. right after you save the profile or switch resolutions) it shows the reload popup first.
-8. **AddOns**
+8. **Addon Profiles**
+   - Click **Add**, pick an addon, then one of its profiles. The list shows only the addons you've set.
+   - Click an entry to pick another profile, or its **X** to leave that addon alone again.
+   - An addon that isn't loaded stays in the list, greyed out, and its choice works again once you enable it.
+9. **AddOns**
    - Comma/semicolon‑separated list of addons to enable/disable:
      - `WeakAuras, Details, Midnight Viewport`
      - `WeakAuras, !Details, !Midnight Viewport`
@@ -115,7 +127,7 @@ In the options panel:
    - `!Name` = disable that addon
    - Names can be either **folder names** or **titles** from the AddOns list; the addon resolves them internally.
    - **Addon features** (no reload needed): `Addon:feature` switches a single feature of a supported addon instead of the whole addon, e.g. `QoL:viewport` turns the Viewport of Quality of Life on and `!QoL:viewport` turns it off (`QoL=viewport` works too). It is applied live whenever the profile is evaluated. If the addon isn't loaded, the entry is skipped.
-9. Click **Save / Update** to store the profile for that resolution.
+10. Click **Save / Update** to store the profile for that resolution.
 
 Saved profiles are listed in the scrollable list at the bottom:
 
@@ -131,23 +143,51 @@ Saved profiles are listed in the scrollable list at the bottom:
     - Scale (if set)
     - Base or target layout of the current input mode (depending on combat/target state)
     - Addon set (enabling/disabling only the configured addons) and addon features
+    - Addon profiles (only for the addons the profile chooses one for)
     - Damage Meter (if the profile says On or Off)
 
 - When resolution changes (e.g. window resize, different screen), or you save a profile or delete the current resolution's:
   - AutoSetup reapplies the matching profile (if any).
 
 - When combat/target state changes:
-  - AutoSetup re‑evaluates whether to be on the **base** or **target** layout and switches only if needed. Scale, addons, features and the Damage Meter are left alone.
+  - AutoSetup re‑evaluates whether to be on the **base** or **target** layout and switches only if needed. Scale, addons, features, addon profiles and the Damage Meter are left alone.
   - While Edit Mode is open it doesn't switch layouts; it catches up when you close Edit Mode.
 
 - When you switch between keyboard and controller (WoW Forever):
   - AutoSetup switches to that input mode's base or target layout. Nothing else changes and no reload is needed.
 
-If AutoSetup detects that addons need to change for a profile, or that controller support needs a reload it won't do by itself, it shows a popup with **Reload UI** and **Later** buttons so you can apply those changes when it's convenient. If more than one thing needs a reload at the same time, the popup lists each reason on its own line rather than showing them one at a time.
+If AutoSetup detects that addons need to change for a profile, that an addon needs a reload to follow its addon profile, or that controller support needs a reload it won't do by itself, it shows a popup with **Reload UI** and **Later** buttons so you can apply those changes when it's convenient. If more than one thing needs a reload at the same time, the popup lists each reason on its own line rather than showing them one at a time.
 
 ---
 
 ### For addon authors
+
+#### Let players choose your addon's profile
+
+If your addon has profiles, players can choose one per screen in AutoSetup. An addon that uses AceDB needs nothing for that. Any other addon registers, and so can one with AceDB that wants to control how the switch happens:
+
+```lua
+-- in the TOC:  ## OptionalDeps: AutoSetup
+if AutoSetup and AutoSetup.RegisterAddonProfiles then
+    AutoSetup.RegisterAddonProfiles("MyAddon", {
+        GetProfiles = function() return { "Desk", "Couch" } end,
+        GetCurrentProfile = function() return MyAddonDB.activeProfile end,
+        SetProfile = function(name)
+            -- switch to the profile
+            return true
+        end,
+    })
+end
+```
+
+- The first argument is your addon's folder name. The functions are called without a `self`.
+- `GetProfiles()` returns a list of names, `GetCurrentProfile()` the active one.
+- `SetProfile(name)` returns `true` if it switched, `false` if it couldn't, or `"reload"` if the switch needs a reload, which brings up AutoSetup's reload popup. It is only called out of combat, with a name from `GetProfiles()` that isn't the active one.
+- After a switch that needs a reload, `GetCurrentProfile()` has to return the new name once the UI has reloaded, or the popup comes back.
+- Register while your addon loads, or at `PLAYER_LOGIN` at the latest. A later registration is picked up the next time a profile applies.
+- A registration wins over AceDB for the same addon. AutoSetup matches the two by name: the global your database uses has to start with your folder name (`MyAddonDB` for `MyAddon`), otherwise players see both.
+
+#### React to a profile
 
 AutoSetup triggers `AutoSetup.ProfileApplied` on the game's `EventRegistry` each time it has applied a profile, so your addon can follow the screen without detecting resolutions itself:
 

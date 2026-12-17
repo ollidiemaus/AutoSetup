@@ -5,6 +5,7 @@
 --   * optionally set a UI scale
 --   * enable/disable a set of addons
 --   * optionally turn the game's Damage Meter on or off
+--   * optionally switch other addons to one of their own profiles
 
 local addonName, AutoSetup = ...
 AutoSetup = AutoSetup or {}
@@ -241,6 +242,7 @@ local function EnsureProfile(resolution)
         addonSet = nil, -- [addonName] = true/false
         featureSet = nil, -- ["Addon:feature"] = true/false
         damageMeter = nil, -- true = On, false = Off, nil = Leave alone
+        addonProfiles = nil, -- [addon key] = name of the Addon profile to switch it to; no entry = Leave alone
     }
     return profiles[resolution]
 end
@@ -541,7 +543,8 @@ function AutoSetup.GetFeatureProvider(provider)
     return nil
 end
 
--- Every call into a provider goes through here, so a broken provider only costs its own entries.
+-- Every call into a provider, and into an addon whose Addon profile is switched, goes through here,
+-- so a broken addon only costs its own entries.
 -- A failure goes to the error handler (BugSack, script errors) with the provider's own stack and
 -- returns false; success returns true and the function's result.
 function AutoSetup.CallFeatureProvider(func, ...)
@@ -578,6 +581,213 @@ local function ApplyFeatureSet(profile, verbose)
                     Debug("Feature " .. key .. " set to " .. tostring(desired))
                 end
             end
+        end
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Addon profiles: switching other addons to one of their own profiles (ADR 0002)
+-- Profile.addonProfiles format:
+--   [key] = "name" -- switch the addon to its profile of that name
+-- key is the folder name of an addon that registered (RegisterAddonProfiles), or else the name of the
+-- global saved table an AceDB database wraps ("TomTomDB"): AceDB doesn't keep the addon's name.
+-- Only addons in addonProfiles are touched. An entry whose addon isn't loaded, or whose profile is
+-- gone, changes nothing and stays saved.
+-------------------------------------------------------------------------------
+
+local registeredAddonProfiles = {} -- addon folder name -> api
+
+-- Public API for other addons (README, "For addon authors"), so its shape has to stay compatible.
+-- api: GetProfiles() -> list of names, GetCurrentProfile() -> name, SetProfile(name) -> true when
+-- switched, false when it couldn't, "reload" when the switch needs a reload.
+function AutoSetup.RegisterAddonProfiles(addonFolderName, api)
+    if type(addonFolderName) ~= "string" or addonFolderName == "" then
+        error("AutoSetup.RegisterAddonProfiles(addonFolderName, api): addonFolderName must be the addon's folder name", 2)
+    end
+    if type(api) ~= "table" or type(api.GetProfiles) ~= "function"
+        or type(api.GetCurrentProfile) ~= "function" or type(api.SetProfile) ~= "function" then
+        error("AutoSetup.RegisterAddonProfiles(addonFolderName, api): api needs the functions "
+            .. "GetProfiles, GetCurrentProfile and SetProfile", 2)
+    end
+    registeredAddonProfiles[addonFolderName] = api
+end
+
+-- Call fn(db, savedTable) for every AceDB database of the loaded addons until it returns something,
+-- and return that. Namespaces are left out: they follow their parent's profile.
+local function ForEachAceDatabase(fn)
+    local AceDB = LibStub and LibStub:GetLibrary("AceDB-3.0", true)
+    if not AceDB or type(AceDB.db_registry) ~= "table" then return nil end
+    for db in pairs(AceDB.db_registry) do
+        if not rawget(db, "parent") then
+            local result = fn(db, rawget(db, "sv"))
+            if result then return result end
+        end
+    end
+end
+
+-- An AceDB database behind the functions of the registration API. AceDB can't say whether its addon
+-- needs a reload to follow, so a switch never asks for one.
+local function WrapAceDatabase(db)
+    return {
+        GetProfiles = function() return db:GetProfiles() end,
+        GetCurrentProfile = function() return db:GetCurrentProfile() end,
+        SetProfile = function(name)
+            db:SetProfile(name)
+            return true
+        end,
+    }
+end
+
+-- Folder name and title of the installed addon a key belongs to, nil when it can't be worked out. A
+-- saved table is usually named after its addon's folder ("TomTomDB"); the longest folder name wins.
+-- What follows it must start a new word, so an addon "Bag" isn't taken for the owner of "BagnonDB".
+local function FindAddOnOfKey(key)
+    local lowerKey = key:lower()
+    local folder, title
+    for i = 1, GetAddOnCount() do
+        local name, addonTitle = GetAddOnNameAndTitle(i)
+        if name and lowerKey:sub(1, #name) == name:lower() and not key:sub(#name + 1):match("^%l")
+            and (not folder or #name > #folder) then
+            folder, title = name, addonTitle
+        end
+    end
+    return folder, title
+end
+
+-- The key a choice is looked up by: the addon's folder name once the addon registers, also for a
+-- choice saved under its AceDB table. Any other key stays.
+local function ResolveAddonProfileKey(key)
+    if registeredAddonProfiles[key] then return key end
+    local folder = FindAddOnOfKey(key)
+    return folder and registeredAddonProfiles[folder] and folder or key
+end
+
+-- The functions of the loaded addon behind a resolved key, nil when it isn't loaded.
+local function GetAddonProfilesApi(key)
+    if registeredAddonProfiles[key] then return registeredAddonProfiles[key] end
+    local savedTable = rawget(_G, key)
+    if type(savedTable) ~= "table" then return nil end
+    return ForEachAceDatabase(function(db, sv)
+        if sv == savedTable then return WrapAceDatabase(db) end
+    end)
+end
+
+-- A copy of a Profile's addonProfiles under resolved keys. When two keys lead to the same addon, the
+-- choice saved under its folder name wins, then the first by name.
+function AutoSetup.ResolveAddonProfiles(addonProfiles)
+    local keys = {}
+    for key in pairs(addonProfiles or {}) do table.insert(keys, key) end
+    table.sort(keys)
+    local resolved = {}
+    for _, key in ipairs(keys) do
+        local resolvedKey = ResolveAddonProfileKey(key)
+        if not resolved[resolvedKey] then
+            resolved[resolvedKey] = addonProfiles[resolvedKey] or addonProfiles[key]
+        end
+    end
+    return resolved
+end
+
+-- What the player sees for a key: the addon's title, with the saved table's name behind it unless
+-- that is just the folder name with "DB", since an addon can have several. The key without a title.
+function AutoSetup.GetAddonProfilesTitle(key)
+    local folder, title = FindAddOnOfKey(key)
+    if not folder then return key end
+    title = title or folder
+    local rest = key:sub(#folder + 1):lower()
+    if rest == "" or rest == "db" then return title end
+    return title .. " (" .. key .. ")"
+end
+
+-- The loaded addons a Profile can choose an Addon profile for: { { key = , title = } }, by title.
+function AutoSetup.GetAddonsWithProfiles()
+    local keys = {} -- a set, so a registered addon with AceDB databases comes up once
+    for folder in pairs(registeredAddonProfiles) do keys[folder] = true end
+
+    local isDatabase, globalNames = {}, {} -- by saved table
+    ForEachAceDatabase(function(_, sv) if sv then isDatabase[sv] = true end end)
+    if next(isDatabase) then
+        for name, value in pairs(_G) do
+            if type(value) == "table" and isDatabase[value] and type(name) == "string"
+                and (not globalNames[value] or name < globalNames[value]) then
+                globalNames[value] = name
+            end
+        end
+    end
+    for _, name in pairs(globalNames) do keys[ResolveAddonProfileKey(name)] = true end
+
+    local addons = {}
+    for key in pairs(keys) do
+        table.insert(addons, { key = key, title = AutoSetup.GetAddonProfilesTitle(key) })
+    end
+    table.sort(addons, function(a, b)
+        local titleA, titleB = CleanString(a.title), CleanString(b.title)
+        if titleA ~= titleB then return titleA < titleB end
+        return a.key < b.key
+    end)
+    return addons
+end
+
+-- The names of an addon's profiles, sorted, or nil when the addon couldn't say.
+local function ReadAddonProfileNames(api)
+    local ok, list = AutoSetup.CallFeatureProvider(api.GetProfiles)
+    if not ok or type(list) ~= "table" then return nil end
+    local names = {}
+    for _, name in ipairs(list) do
+        if type(name) == "string" then table.insert(names, name) end
+    end
+    table.sort(names)
+    return names
+end
+
+-- The same by key, for the form; nil also when the addon isn't loaded.
+function AutoSetup.GetAddonProfileNames(key)
+    local api = GetAddonProfilesApi(key)
+    return api and ReadAddonProfileNames(api)
+end
+
+function AutoSetup.IsAddonWithProfilesLoaded(key)
+    return GetAddonProfilesApi(key) ~= nil
+end
+
+local function SwitchAddonProfile(key, api, wanted)
+    local ok, current = AutoSetup.CallFeatureProvider(api.GetCurrentProfile)
+    if not ok or current == wanted then return end
+
+    -- Checked against the list first: AceDB creates a profile that doesn't exist.
+    local names = ReadAddonProfileNames(api)
+    if not names then return end
+    if not tContains(names, wanted) then
+        Print(AutoSetup.GetAddonProfilesTitle(key) .. " has no profile '" .. wanted .. "' anymore, so it wasn't switched. "
+            .. "Pick another one in the AutoSetup options.")
+        return
+    end
+
+    local title = AutoSetup.GetAddonProfilesTitle(key)
+    local called, result = AutoSetup.CallFeatureProvider(api.SetProfile, wanted)
+    if not called then return end
+    if result == "reload" then
+        ShowReloadPopup("addonprofile:" .. key, title .. " switches to its profile '" .. wanted .. "'.")
+    elseif result ~= true then
+        Debug(key .. " couldn't switch to its profile '" .. wanted .. "'.")
+        return
+    end
+    Debug(key .. " switched to its profile '" .. wanted .. "'.")
+end
+
+local function ApplyAddonProfiles(profile, verbose)
+    if not profile or not profile.addonProfiles then return end
+    if InCombatLockdown() then
+        if verbose then Print("Cannot switch addon profiles in combat.") end
+        return
+    end
+
+    for key, wanted in pairs(AutoSetup.ResolveAddonProfiles(profile.addonProfiles)) do
+        local api = GetAddonProfilesApi(key)
+        if api then
+            SwitchAddonProfile(key, api, wanted)
+        elseif verbose then
+            Debug("Addon not loaded, its profile isn't switched: " .. key)
         end
     end
 end
@@ -819,6 +1029,7 @@ local function EvaluateProfileState(verbose)
     UpdateLayout(verbose)
     ApplyAddonSet(profile, verbose)
     ApplyFeatureSet(profile, verbose)
+    ApplyAddonProfiles(profile, verbose)
     ApplyDamageMeter(profile, verbose)
 
     -- For other addons (README, "For addon authors"). In combat part of the profile was skipped, so
