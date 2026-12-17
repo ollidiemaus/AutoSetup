@@ -6,6 +6,7 @@
 --   * enable/disable a set of addons
 --   * optionally turn the game's Damage Meter on or off
 --   * optionally switch other addons to one of their own profiles
+--   * optionally put back a saved copy of the game's graphics settings
 
 local addonName, AutoSetup = ...
 AutoSetup = AutoSetup or {}
@@ -243,6 +244,7 @@ local function EnsureProfile(resolution)
         featureSet = nil, -- ["Addon:feature"] = true/false
         damageMeter = nil, -- true = On, false = Off, nil = Leave alone
         addonProfiles = nil, -- [addon key] = name of the Addon profile to switch it to; no entry = Leave alone
+        savedGraphics = nil, -- [CVar] = value, a copy from CaptureGraphics; nil = Leave alone
     }
     return profiles[resolution]
 end
@@ -846,6 +848,114 @@ local function ApplyDamageMeter(profile, verbose)
     Debug("Damage Meter turned " .. (profile.damageMeter and "on" or "off") .. ".")
 end
 
+-- Saved graphics mirror the game's Graphics options page (Blizzard_SettingsDefinitions_Shared/Graphics.lua,
+-- the same CVars on Retail and Forever). Left out: what belongs to the screen or the machine (monitor,
+-- window mode, resolution, notch, graphics card and API), UI scale (the Profile's own setting) and
+-- what needs a restart or a download (gxMaxFrameLatency, physicsLevel, the compatibility settings,
+-- useHighResTextures). The CVars behind the quality sliders aren't saved either: the game writes them
+-- when a slider changes. Forever's client has every name in the list (found in its binary, 2026-12-17).
+local QUALITY_SLIDERS = {
+    { "ShadowQuality", "Shadow Quality" },
+    { "LiquidDetail", "Liquid Detail" },
+    { "PBRLiquidDetail", "PBR Liquid Detail" },
+    { "ParticleDensity", "Particle Density" },
+    { "SSAO", "SSAO" },
+    { "DepthEffects", "Depth Effects" },
+    { "ComputeEffects", "Compute Effects" },
+    { "OutlineMode", "Outline Mode" },
+    { "TextureResolution", "Texture Resolution" },
+    { "SpellDensity", "Spell Density" },
+    { "ProjectedTextures", "Projected Textures" },
+    { "LightMode", "Lighting Mode" },
+    { "ViewDistance", "View Distance" },
+    { "EnvironmentDetail", "Environment Detail" },
+    { "GroundClutter", "Ground Clutter" },
+}
+
+-- { CVar, name for chat }, in the order they are written: an overall quality can move its sliders, so
+-- it comes before them.
+local GRAPHICS_SETTINGS = {
+    { "RenderScale", "Render Scale" },
+    { "vsync", "Vertical Sync" },
+    { "LowLatencyMode", "Low Latency Mode" },
+    { "ffxAntiAliasingMode", "Image-Based Anti-Aliasing" },
+    { "MSAAQuality", "Multisample Anti-Aliasing" },
+    { "msaaAlphaTest", "Multisample Alpha-Test" },
+    { "cameraFov", "Camera Field of View" },
+    { "textureFilteringMode", "Texture Filtering" },
+    { "shadowrt", "Ray Traced Shadows" },
+    { "ResampleQuality", "Resample Quality" },
+    { "ResampleSharpness", "Resample Sharpness" },
+    { "vrsValar", "Variable Rate Shading" },
+    { "useMaxFPS", "Max Foreground FPS Toggle" },
+    { "maxFPS", "Max Foreground FPS" },
+    { "useMaxFPSBk", "Max Background FPS Toggle" },
+    { "maxFPSBk", "Max Background FPS" },
+    { "useTargetFPS", "Target FPS Toggle" },
+    { "targetFPS", "Target FPS" },
+    { "Contrast", "Contrast" },
+    { "Brightness", "Brightness" },
+    { "Gamma", "Gamma" },
+    { "bloomUserMult", "Bloom" },
+    { "RAIDsettingsEnabled", "Raid and Battleground Settings" },
+}
+for _, group in ipairs({ { "graphics", "" }, { "raidGraphics", "Raid " } }) do
+    local cvarPrefix, namePrefix = group[1], group[2]
+    table.insert(GRAPHICS_SETTINGS, { cvarPrefix .. "Quality", namePrefix .. "Graphics Quality" })
+    for _, slider in ipairs(QUALITY_SLIDERS) do
+        table.insert(GRAPHICS_SETTINGS, { cvarPrefix .. slider[1], namePrefix .. slider[2] })
+    end
+end
+
+-- A copy of the graphics the game has right now, for a Profile's savedGraphics.
+function AutoSetup.CaptureGraphics()
+    local graphics = {}
+    for _, setting in ipairs(GRAPHICS_SETTINGS) do
+        graphics[setting[1]] = GetCVarValue(setting[1])
+    end
+    return graphics
+end
+
+-- The game may format a number differently than it was saved, and writes MSAAQuality both as
+-- "samples" and as "samples,coverage", where no coverage means 0.
+local function IsSameGraphicsValue(a, b)
+    a, b = a:gsub(",0$", ""), b:gsub(",0$", "")
+    local numberA, numberB = tonumber(a), tonumber(b)
+    if numberA and numberB then return math.abs(numberA - numberB) < 0.001 end
+    return a == b
+end
+
+-- Only values that differ are written: writing a quality slider's current value again makes the game
+-- reset the CVars behind it. The game ignores a value it doesn't take without an error, so each is
+-- read back. Nothing restores the values from before. A change skipped in combat is caught up by
+-- EvaluateProfileState's applyAfterCombat.
+local function ApplySavedGraphics(profile, verbose)
+    if not profile or not profile.savedGraphics then return end
+    if InCombatLockdown() then
+        if verbose then Debug("In combat: the saved graphics wait until it ends.") end
+        return
+    end
+
+    local changed, refused = {}, {}
+    for _, setting in ipairs(GRAPHICS_SETTINGS) do
+        local cvar, name = setting[1], setting[2]
+        local saved, current = profile.savedGraphics[cvar], GetCVarValue(cvar)
+        -- No current value: this client doesn't have the setting.
+        if saved and current and not IsSameGraphicsValue(current, saved) then
+            SetCVarValue(cvar, saved)
+            if IsSameGraphicsValue(GetCVarValue(cvar), saved) then
+                table.insert(changed, cvar .. " = " .. saved)
+            else
+                table.insert(refused, name)
+            end
+        end
+    end
+    if #changed > 0 then Debug("Graphics set: " .. table.concat(changed, ", ")) end
+    if #refused > 0 then
+        Print("The game refused these saved graphics settings: " .. table.concat(refused, ", ") .. ".")
+    end
+end
+
 -- InputDeviceInterfaceStyle is a protected CVar, and this is the only place that sets it. The game
 -- answers an addon's SetCVar on it with ADDON_ACTION_BLOCKED, at PLAYER_LOGIN too (taint.log,
 -- 2026-11-10: the addon's own call, nothing tainted before it; seen with the controller interface on
@@ -966,7 +1076,7 @@ local function GetDesiredLayout()
 end
 
 -- Switch to the layout the current profile wants right now. This is all that target, combat and
--- input mode changes do, so it stays cheap and leaves scale, addons, features and the Damage Meter alone.
+-- input mode changes do, so it stays cheap and leaves the rest of the profile alone.
 local function UpdateLayout(verbose)
     if not layoutProfile or IsWaitingForInputModeReload() then return end
     ApplyEditLayout(GetDesiredLayout(), verbose)
@@ -1037,6 +1147,7 @@ local function EvaluateProfileState(verbose)
     ApplyFeatureSet(profile, verbose)
     ApplyAddonProfiles(profile, verbose)
     ApplyDamageMeter(profile, verbose)
+    ApplySavedGraphics(profile, verbose)
 
     -- For other addons (README, "For addon authors"). In combat part of the profile was skipped, so
     -- the evaluation after combat announces it. EventRegistry keeps a listener's error to itself.

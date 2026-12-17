@@ -6,6 +6,7 @@ AutoSetup is a World of Warcraft addon that automatically applies **per‑resolu
 - **UI scale**
 - **AddOn enable/disable sets**
 - **The game's Damage Meter** (on, off or left alone)
+- **Graphics settings** (render scale, quality, frame rate caps, ...)
 - **Other addons' own profiles** (action bars, nameplates, unit frames, ...)
 
 When you play on different devices (e.g. PC monitor, laptop, Steam Deck, TV) that run WoW at different resolutions, AutoSetup detects the current resolution and applies the right profile without you touching Edit Mode or the AddOns screen.
@@ -55,6 +56,14 @@ AutoSetup removes that friction: once profiles are configured, you log in and ju
   - Each profile can turn the game's Damage Meter on or off, or leave it alone, which is what a new profile does. No reload needed.
   - It is the same switch as the game's advanced options, not Edit Mode's Damage Meter checkbox, which only controls the preview shown while placing it.
   - Leave alone changes nothing, and nothing restores an earlier value: a profile that needs the Damage Meter on after a profile that turned it off should say On.
+
+- **Saved graphics per profile**
+  - A profile can hold a copy of the game's graphics settings, e.g. 100% render scale on the PC and 60% on a tablet. Set the graphics up in the game's options, then save them into the profile.
+  - Covers render scale, the quality sliders and their raid and battleground versions, anti‑aliasing, VSync, low latency mode, texture filtering, ray traced shadows, upscaling and sharpness, variable rate shading, field of view, brightness, contrast, gamma, bloom and the frame rate caps.
+  - Never covers the monitor, window mode, resolution, notch handling, graphics card or graphics API, nor settings that need a restart (triple buffering, physics). UI scale is its own setting.
+  - Changing the game's graphics later doesn't change the copy: the profile's graphics come back the next time it applies. Click the button again to update them.
+  - Nothing restores earlier graphics, so each screen needs its own copy: a profile without one keeps whatever the last screen set.
+  - In combat the change waits until combat ends. If the game refuses a setting (e.g. one this graphics card can't do), AutoSetup names it in chat and applies the rest.
 
 - **Addon profiles**
   - Many addons keep named profiles of their own. A profile here can choose one for each such addon, so they follow the screen too.
@@ -115,11 +124,15 @@ In the options panel:
    - Click the button to step through `Controller support: Leave alone`, `On` and `Off`.
    - Leave alone shows both the keyboard and the controller layouts; On shows only the controller ones, Off only the keyboard ones.
    - With On or Off, AutoSetup switches the input mode at the next login/reload and reloads the UI once by itself to finish. Mid-session (e.g. right after you save the profile or switch resolutions) it shows the reload popup first.
-8. **Addon Profiles**
+8. **Saved graphics**
+   - Click **Save current graphics** to copy the graphics the game has right now, then **Save / Update** to store them. The button only works while the form's resolution is the current one.
+   - **Clear** removes them, for any profile, so that it leaves graphics alone again.
+   - If you change the form's resolution, the copy isn't stored for the other one.
+9. **Addon Profiles**
    - Click **Add**, pick an addon, then one of its profiles. The list shows only the addons you've set.
    - Click an entry to pick another profile, or its **X** to leave that addon alone again.
    - An addon that isn't loaded stays in the list, greyed out, and its choice works again once you enable it.
-9. **AddOns**
+10. **AddOns**
    - Comma/semicolon‑separated list of addons to enable/disable:
      - `WeakAuras, Details, Midnight Viewport`
      - `WeakAuras, !Details, !Midnight Viewport`
@@ -127,7 +140,7 @@ In the options panel:
    - `!Name` = disable that addon
    - Names can be either **folder names** or **titles** from the AddOns list; the addon resolves them internally.
    - **Addon features** (no reload needed): `Addon:feature` switches a single feature of a supported addon instead of the whole addon, e.g. `QoL:viewport` turns the Viewport of Quality of Life on and `!QoL:viewport` turns it off (`QoL=viewport` works too). It is applied live whenever the profile is evaluated. If the addon isn't loaded, the entry is skipped.
-10. Click **Save / Update** to store the profile for that resolution.
+11. Click **Save / Update** to store the profile for that resolution.
 
 Saved profiles are listed in the scrollable list at the bottom:
 
@@ -145,12 +158,13 @@ Saved profiles are listed in the scrollable list at the bottom:
     - Addon set (enabling/disabling only the configured addons) and addon features
     - Addon profiles (only for the addons the profile chooses one for)
     - Damage Meter (if the profile says On or Off)
+    - Saved graphics (if the profile has them)
 
 - When resolution changes (e.g. window resize, different screen), or you save a profile or delete the current resolution's:
   - AutoSetup reapplies the matching profile (if any).
 
 - When combat/target state changes:
-  - AutoSetup re‑evaluates whether to be on the **base** or **target** layout and switches only if needed. Scale, addons, features, addon profiles and the Damage Meter are left alone.
+  - AutoSetup re‑evaluates whether to be on the **base** or **target** layout and switches only if needed. Scale, addons, features, addon profiles, the Damage Meter and graphics are left alone.
   - While Edit Mode is open it doesn't switch layouts; it catches up when you close Edit Mode.
 
 - When you switch between keyboard and controller (WoW Forever):
