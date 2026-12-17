@@ -820,6 +820,12 @@ local function EvaluateProfileState(verbose)
     ApplyAddonSet(profile, verbose)
     ApplyFeatureSet(profile, verbose)
     ApplyDamageMeter(profile, verbose)
+
+    -- For other addons (README, "For addon authors"). In combat part of the profile was skipped, so
+    -- the evaluation after combat announces it. EventRegistry keeps a listener's error to itself.
+    if not applyAfterCombat then
+        EventRegistry:TriggerEvent("AutoSetup.ProfileApplied", res, profile.name or res)
+    end
 end
 
 -- The one verbose evaluation per login/reload, on whichever comes first: Edit Mode's layouts

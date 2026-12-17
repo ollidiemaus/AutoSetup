@@ -51,6 +51,7 @@ end
 -- opts:
 --   resolution          "1920x1080" (default)
 --   controllerInterface the client has the controller interface (default true)
+--   damageMeter         the client has the Damage Meter, turned off (default false)
 --   inputMode           "keyboard" (default) or "controller"
 --   layouts             user layouts: { { name = "keyboard-pc" }, { name = "controller-pc", controller = true } }
 --   saved               AutoSetupDB as the saved file holds it (nil: first start)
@@ -62,6 +63,8 @@ function FakeGame.new(opts)
     self.style = (opts.inputMode == "controller") and GAMEPAD or MKB
     self.cvars = { uiScale = "1.0" }
     if self.controllerInterface then self.cvars[CONTROLLER_CVAR] = tostring(self.style) end
+    self.damageMeter = opts.damageMeter == true
+    if self.damageMeter then self.cvars.damageMeterEnabled = "0" end
     self.blockControllerCVar = false -- the game refuses the addon's SetCVar on the input mode
     self.saved = DeepCopy(opts.saved)
 
@@ -91,7 +94,20 @@ function FakeGame.new(opts)
     self.popupText = nil
     self.chat = {}
     self.errors = {}
+    self.otherAddons = {}
     return self
+end
+
+-- Install another addon: load(env) runs at every login and reload, before AutoSetup's files, or
+-- after them with loadsAfter.
+function FakeGame:InstallAddon(load, loadsAfter)
+    table.insert(self.otherAddons, { load = load, loadsAfter = loadsAfter == true })
+end
+
+function FakeGame:LoadOtherAddons(loadsAfter)
+    for _, addon in ipairs(self.otherAddons) do
+        if addon.loadsAfter == loadsAfter then addon.load(self.env) end
+    end
 end
 
 function FakeGame:SelectPresetForStyle()
@@ -200,6 +216,7 @@ function FakeGame:BuildEnv()
     else
         absent.C_InputInterfaceStyle = true
     end
+    if self.damageMeter then env.C_DamageMeter = Strict("C_DamageMeter", {}) end
     env.C_EventUtils = Strict("C_EventUtils", { IsEventValid = function() return true end })
 
     -- Combat and units
@@ -221,7 +238,25 @@ function FakeGame:BuildEnv()
         end,
     })
     env.EventRegistry = Strict("EventRegistry", {
-        RegisterCallback = function(_, event, fn) game.callbacks[event] = fn end,
+        -- Like CallbackRegistryMixin: an owner has one callback per event and is passed to it first,
+        -- and an error in a callback reaches neither the other callbacks nor whoever triggered.
+        RegisterCallback = function(_, event, fn, owner)
+            owner = owner or {}
+            local callbacks = game.callbacks[event] or {}
+            game.callbacks[event] = callbacks
+            for i = #callbacks, 1, -1 do
+                if callbacks[i].owner == owner then table.remove(callbacks, i) end
+            end
+            table.insert(callbacks, { owner = owner, fn = fn })
+        end,
+        TriggerEvent = function(_, event, ...)
+            local callbacks = {}
+            for i, callback in ipairs(game.callbacks[event] or {}) do callbacks[i] = callback end
+            for _, callback in ipairs(callbacks) do
+                local ok, err = pcall(callback.fn, callback.owner, ...)
+                if not ok then table.insert(game.errors, err) end
+            end
+        end,
     })
 
     -- Edit Mode
@@ -316,12 +351,14 @@ function FakeGame:Login()
     self.lockdown, self.inCombat, self.target, self.softEnemy = false, false, false, false
     self.env = self:BuildEnv()
 
+    self:LoadOtherAddons(false)
     local ns = {}
     for _, path in ipairs(TocLuaFiles("AutoSetup.toc")) do
         local chunk = assert(loadfile(path))
         setfenv(chunk, self.env)
         chunk("AutoSetup", ns)
     end
+    self:LoadOtherAddons(true)
 
     self:Fire("ADDON_LOADED", "AutoSetup")
     self:Fire("PLAYER_LOGIN")
@@ -358,6 +395,13 @@ function FakeGame:SetInputMode(mode)
     local active = self.layouts[self.activeLayout]
     if (active.interfaceStyle or MKB) ~= self.style then self:SelectPresetForStyle() end
     self:Fire("INPUT_DEVICE_INTERFACE_TRANSITION")
+    self:RunTimers()
+end
+
+-- The window or screen changes size.
+function FakeGame:SetResolution(resolution)
+    self.resolution = resolution
+    self:Fire("DISPLAY_SIZE_CHANGED")
     self:RunTimers()
 end
 
