@@ -1,5 +1,5 @@
 ## Interface: 120107, 120200
-## Interface-Forever: 16001
+## Interface-Forever: 16001, 16002
 ## Version: @project-version@
 ## Title: AutoSetup
 ## Author: ollidiemaus
